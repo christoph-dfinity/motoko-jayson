@@ -1,0 +1,13 @@
+[package]
+name = "motoko-jayson"
+version = "1.0.0"
+description = ""
+repository = ""
+keywords = [ ]
+license = "MIT"
+
+[toolchain]
+moc = "../motoko/result/bin/moc"
+
+[dependencies]
+core = "2.5.0"
