@@ -8,6 +8,10 @@ license = "MIT"
 
 [toolchain]
 moc = "../motoko/result/bin/moc"
+wasmtime = "47.0.0"
 
 [dependencies]
 core = "2.5.0"
+
+[dev-dependencies]
+bench-helper = "0.0.3"

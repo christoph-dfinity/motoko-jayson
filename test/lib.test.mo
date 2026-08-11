@@ -1,3 +1,4 @@
+// @testmode wasi
 // Nested implicit search means this is a single import
 import Jayson "../src";
 
@@ -27,13 +28,8 @@ module User {
     let fields = Jayson.decodeRecord(json)!;
     let name = fields.decodeField<Text>("name")!;
     let age = fields.decodeField<Nat>("age")!;
-    let nick = fields.decodeOptField<Text>("nick")!;
-    // Unfortunately implicit derivation can't figure this one out. Revisit with Kamil?
-    let likes = fields.decodeField<[Text]>("likes", func t = Jayson.Array.decodeJson(t, Jayson.Text.decodeJson))!;
-    // Broken:
-    // let nick = fields.decodeField<?Text>("nick")!;
-    // Need to explicitly provide implicits:
-    // let nick = fields.decodeField<?Text>("nick", func t = Jayson.Option.decodeJson(t, Jayson.Text.decodeJson))!;
+    let nick = fields.decodeField<?Text>("nick")!;
+    let likes = fields.decodeField<[Text]>("likes")!;
     { name; age; nick; likes }
   };
 };
