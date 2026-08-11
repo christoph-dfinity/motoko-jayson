@@ -5,17 +5,34 @@ import Jayson "../src";
 // Primitives just work
 assert 2.toJson() == "2";
 assert "Hello".toJson() == "\"Hello\"";
+assert true.toJson() == "true";
+
+// Escaping comes for free from `stringify`, so text containing JSON syntax
+// survives a roundtrip
+assert "a\"b\\c\n".toJson() == "\"a\\\"b\\\\c\\n\"";
+assert Jayson.fromJson<Text>("a\"b\\c\n".toJson()) == ?"a\"b\\c\n";
+
+// So does the shortest-roundtrip float formatting. These are the magnitudes
+// `Float.toText` cannot represent at all: in compiled wasm it is fixed-point, so
+// `1e-78` would come out as `0.000000`.
+assert (0.1).toJson() == "0.1";
+assert (1e-78).toJson() == "1e-78";
+assert (1e21).toJson() == "1e+21";
+assert Jayson.fromJson<Float>((1e-78).toJson()) == ?1e-78;
 
 // Derivation for array, opt (easy to extend to core data types (List/Map etc))
 assert (null : ?Nat).toJson() == "null";
 assert (?10).toJson() == "10";
 assert [-1, 2, 3].toJson() == "[-1,2,3]";
+assert [true, false].toJson() == "[true,false]";
 
 // Records via builder. Could probably derive some of this with record implicits,
 // but `optField` requires custom logic either way.
 type User = { name : Text; age : Nat; nick : ?Text; likes: [Text] };
 module User {
-  public func encodeJson(self : User) : Text {
+  // Encoding builds a `Json` value; rendering it is `toJson`'s job, so escaping
+  // and number formatting are not this function's problem either.
+  public func encodeJson(self : User) : Jayson.Json {
     Jayson.encodeRecord()
       .field("name", self.name)
       .field("age", self.age)
@@ -24,11 +41,13 @@ module User {
       .build()
   };
 
-  public func decodeJson(json : Text) : ?User = do? {
+  // Decoding likewise starts from a `Json` value, so the grammar is
+  // `Json.parse`'s problem and this only has to match shapes.
+  public func decodeJson(json : Jayson.Json) : ?User = do? {
     let fields = Jayson.decodeRecord(json)!;
     let name = fields.decodeField<Text>("name")!;
     let age = fields.decodeField<Nat>("age")!;
-    let nick = fields.decodeField<?Text>("nick")!;
+    let nick = fields.decodeOptField<Text>("nick")!;
     let likes = fields.decodeField<[Text]>("likes")!;
     { name; age; nick; likes }
   };
@@ -39,11 +58,42 @@ let userBar : User = { name = "Mr. Bar"; age = 42; nick = ?"Bar"; likes = [] };
 assert userFoo.toJson() == "{\"name\":\"Mr. Foo\",\"age\":42,\"likes\":[]}";
 assert userBar.toJson() == "{\"name\":\"Mr. Bar\",\"age\":42,\"nick\":\"Bar\",\"likes\":[]}";
 
+// Field names come from the caller rather than from a Motoko field name, so they
+// can be arbitrary text. They reach `#Object` verbatim; escaping them is
+// `stringify`'s job, not the builder's.
+let odd = Jayson.encodeRecord().field("a\"b", true).build();
+assert odd == #Object([("a\"b", #Bool(true))]);
+assert (do? { Jayson.decodeRecord(odd)!.decodeField<Bool>("a\"b")! }) == ?true;
+
 // Once decoding for a record type has been defined, it can participate in implicit derivation
 let users = [userFoo, userBar];
 assert users.toJson() == "[" # userFoo.toJson() # "," # userBar.toJson() # "]";
 
-let decodedFoo : ?User = User.decodeJson(userFoo.toJson());
+// `fromJson` parses the text and hands the value to the implicit decoder
+let decodedFoo : ?User = Jayson.fromJson<User>(userFoo.toJson());
 assert decodedFoo == ?userFoo;
-let decodedBar : ?User = User.decodeJson(userBar.toJson());
+let decodedBar : ?User = Jayson.fromJson<User>(userBar.toJson());
 assert decodedBar == ?userBar;
+
+// Whitespace, key order and escapes are the parser's problem, not the decoder's
+let decodedSpaced : ?User = Jayson.fromJson<User>(
+  "{ \"likes\" : [\"\\u0041\", \"b\"] , \"age\" : 7 , \"name\" : \"Mr. Foo\" }"
+);
+assert decodedSpaced == ?{ name = "Mr. Foo"; age = 7; nick = null; likes = ["A", "b"] };
+
+// A field of the wrong shape fails, rather than decoding to something arbitrary
+assert Jayson.fromJson<User>("{\"name\":42,\"age\":7,\"likes\":[]}") == null;
+assert Jayson.fromJson<User>("{\"name\":\"Foo\",\"age\":-7,\"likes\":[]}") == null;
+// So does a malformed document, and one that is not an object at all
+assert Jayson.fromJson<User>("{\"name\":\"Foo\",") == null;
+assert Jayson.fromJson<User>("[]") == null;
+
+// Nested containers decode by derivation, same as they encode
+assert Jayson.fromJson<[[Int]]>("[[1,-2],[]]") == ?[[1, -2], []];
+assert Jayson.fromJson<?Text>("null") == ?(null : ?Text);
+assert Jayson.fromJson<[?Text]>("[\"a\",null]") == ?[?"a", null];
+// A field written without a fraction still decodes as a Float, at any magnitude
+assert Jayson.fromJson<Float>("1e2") == ?100.0;
+assert Jayson.fromJson<Float>("100") == ?100.0;
+assert Jayson.fromJson<Float>("123456789012345678901234567890") == ?1.2345678901234568e29;
+assert Jayson.fromJson<[User]>(users.toJson()) == ?users;

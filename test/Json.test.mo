@@ -135,6 +135,21 @@ assert Json.parse("1e-400") == ?#Number(#Float(0.0));
 assert render("1e400") == "inf";
 assert render("-1e400") == "-inf";
 
+// `toFloat` reaches the same double from either form of a number, so a consumer
+// that wants a Float need not care which form the document used.
+assert Json.toFloat(#Float(0.5)) == 0.5;
+assert Json.toFloat(#Int(0)) == 0.0;
+assert Json.toFloat(#Int(1)) == 1.0;
+assert Json.toFloat(#Int(-1)) == -1.0;
+// It rounds like a lexeme rather than truncating: 2^53 + 1 is not representable
+assert Json.toFloat(#Int(9007199254740993)) == 9007199254740992.0;
+// An `Int` past what a double or an `Int64` can hold still converts, where a hop
+// through `Int64` would trap
+assert Json.parse("123456789012345678901234567890.0")
+  == ?#Number(#Float(Json.toFloat(#Int(123456789012345678901234567890))));
+assert Json.toFloat(#Int(10 ** 400)) == 1.0 / 0.0;
+assert Json.toFloat(#Int(-(10 ** 400))) == -1.0 / 0.0;
+
 // Strings: escapes, including surrogate pairs
 assert Json.parse("\"\"") == ?#String("");
 assert Json.parse("\"\\\"\\\\\\/\"") == ?#String("\"\\/");

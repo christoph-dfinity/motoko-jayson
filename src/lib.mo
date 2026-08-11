@@ -1,167 +1,156 @@
+import CoreArray "mo:core/Array";
 import CoreInt "mo:core/Int";
-import CoreNat "mo:core/Nat";
-import CoreFloat "mo:core/Float";
-import Iter "mo:core/Iter";
 import List "mo:core/List";
 import CoreText "mo:core/Text";
-import { type List; type Iter; type Order } "mo:core/Types";
+import Json "Json";
+import { type List; type Order } "mo:core/Types";
 
 module {
 
-  public func toJson<T>(self : T, encodeJson : (implicit : T -> Text)) : Text {
-    encodeJson(self)
+  public type Json = Json.Json;
+
+  /// Render `self` as a JSON document: the mirror of `fromJson`.
+  public func toJson<T>(self : T, encodeJson : (implicit : T -> Json)) : Text {
+    encodeJson(self).stringify()
   };
 
-  public type RecordBuilder = { fields : List<(Text, Text)> };
+  public type RecordBuilder = { fields : List<(Text, Json)> };
 
   public func encodeRecord() : RecordBuilder {
     { fields = List.empty() }
   };
 
-  public func field<T>(self : RecordBuilder, name : Text, value : T, encodeJson : (implicit : T -> Text)) : RecordBuilder {
+  public func field<T>(self : RecordBuilder, name : Text, value : T, encodeJson : (implicit : T -> Json)) : RecordBuilder {
     self.fields.add((name, encodeJson(value)));
     self
   };
 
   /// Like `field` for optional values, but skips null fields instead of encoding literal `null`.
-  public func optField<T>(self : RecordBuilder, name : Text, value : ?T, encodeJson : (implicit : T -> Text)) : RecordBuilder {
+  public func optField<T>(self : RecordBuilder, name : Text, value : ?T, encodeJson : (implicit : T -> Json)) : RecordBuilder {
     let ?v = value else return self;
     self.fields.add((name, encodeJson(v)));
     self
   };
 
-  public func build(self : RecordBuilder) : Text {
-    var first = true;
-    var result = "{";
-    for ((lbl, value) in self.fields.values()) {
-      if (not first) {
-        result #= ",";
-      };
-      first := false;
-      result #= "\"";
-      result #= lbl;
-      result #= "\":";
-      result #= value;
-    };
-    result #= "}";
-    result
+  /// Fields keep the order they were added in, which `#Object` preserves.
+  public func build(self : RecordBuilder) : Json {
+    #Object(self.fields.toArray())
   };
 
-  public type Fields = List<(Text, Text)>;
+  /// The fields of an object, sorted by name so that `decodeField` can find one
+  /// without a linear scan.
+  public type Fields = [(Text, Json)];
 
-  func compareField(f1 : (Text, Text), f2 : (Text, Text)) : Order {
+  func compareField(f1 : (Text, Json), f2 : (Text, Json)) : Order {
     CoreText.compare(f1.0, f2.0)
   };
 
-  public func decodeRecord(json : Text) : ?Fields = do? {
-    let inner : Text = json
-      .stripStart(#char('{'))!
-      .stripEnd(#char('}'))!;
-    // TODO json parsing
-    let fields = List.empty<(Text, Text)>();
-    for (kv in inner.split(#char(','))) {
-      let ts = kv.split(#char(':'));
-      let k = ts.next()!;
-      let v = ts.next()!;
-      if (ts.next() != null) return null;
-      fields.add((k.stripStart(#char('\"'))!.stripEnd(#char('\"'))!, v))
-    };
-    fields.sortInPlace(compareField);
-    fields
+  public func decodeRecord(json : Json) : ?Fields {
+    let #Object(fields) = json else return null;
+    ?fields.sort(compareField)
   };
 
-  public func decodeField<T>(self : Fields, name : Text, decodeJson : (implicit : Text -> ?T)) : ?T {
-    let #found(ix) = self.binarySearch(compareField, (name, "")) else return null;
-    decodeJson(self.at(ix).1)
+  public func decodeField<T>(self : Fields, name : Text, decodeJson : (implicit : Json -> ?T)) : ?T {
+    let #found(ix) = self.binarySearch(compareField, (name, #Null)) else return null;
+    decodeJson(self[ix].1)
   };
 
-  public func decodeOptField<T>(self : Fields, name : Text, decodeJson : (implicit : Text -> ?T)) : ??T = do? {
-    let #found(ix) = self.binarySearch(compareField, (name, "")) else return ?null;
-    ?decodeJson(self.at(ix).1)!
+  /// The counterpart of `optField`: a missing field decodes to `null` rather than
+  /// failing. So does a field present as literal `null`, which `optField` never
+  /// writes but another encoder may.
+  public func decodeOptField<T>(self : Fields, name : Text, decodeJson : (implicit : Json -> ?T)) : ??T = do? {
+    let #found(ix) = self.binarySearch(compareField, (name, #Null)) else return ?null;
+    let value = self[ix].1;
+    if (value == #Null) return ?null;
+    ?decodeJson(value)!
   };
 
-  public func fromJson<T>(json : Text, decodeJson : (implicit : Text -> ?T)) : ?T {
-    decodeJson(json)
+  public func fromJson<T>(json : Text, decodeJson : (implicit : Json -> ?T)) : ?T = do? {
+    decodeJson(Json.parse(json)!)!
   };
 
   public module Text {
-    public func encodeJson(self : Text) : Text {
-      // TODO: Escape
-      "\"" # self # "\""
+    public func encodeJson(self : Text) : Json {
+      #String(self)
     };
 
-    public func decodeJson(json : Text) : ?Text = do? {
-      json
-        .stripStart(#char('\"'))!
-        .stripEnd(#char('\"'))!
+    public func decodeJson(json : Json) : ?Text {
+      let #String(text) = json else return null;
+      ?text
+    };
+  };
+
+  public module Bool {
+    public func encodeJson(self : Bool) : Json {
+      #Bool(self)
+    };
+
+    public func decodeJson(json : Json) : ?Bool {
+      let #Bool(bool) = json else return null;
+      ?bool
     };
   };
 
   public module Nat {
-    public func decodeJson(json : Text) : ?Nat {
-      CoreNat.fromText(json)
+    public func decodeJson(json : Json) : ?Nat {
+      let #Number(#Int(int)) = json else return null;
+      if (int < 0) return null;
+      ?CoreInt.abs(int)
     };
   };
 
   public module Int {
-    public func encodeJson(self : Int) : Text {
-      self.toText()
+    public func encodeJson(self : Int) : Json {
+      #Number(#Int(self))
     };
 
-    public func decodeJson(json : Text) : ?Int {
-      CoreInt.fromText(json)
+    public func decodeJson(json : Json) : ?Int {
+      let #Number(#Int(int)) = json else return null;
+      ?int
     };
   };
 
   public module Float {
-    public func encodeJson(self : Float) : Text {
-      self.toText()
+    /// A non-finite float has no JSON representation, and `toJson` renders it as
+    /// `inf`, `-inf` or `NaN`, none of which parse back — see `Json.stringify`.
+    public func encodeJson(self : Float) : Json {
+      #Number(#Float(self))
     };
 
-    // TODO
-    // public func decodeJson(json : Text) : ?Float {
-    //   CoreFloat.fromText(json)
-    // };
+    /// An integer lexeme decodes too: `1` and `1.0` denote the same JSON number,
+    /// and only the parsed form keeps them apart.
+    public func decodeJson(json : Json) : ?Float {
+      let #Number(number) = json else return null;
+      ?number.toFloat()
+    };
   };
 
   public module Option {
-    public func encodeJson<T>(self : ?T, encodeJson : (implicit : T -> Text)) : Text {
+    public func encodeJson<T>(self : ?T, encodeJson : (implicit : T -> Json)) : Json {
       switch self {
-        case null { "null" };
+        case null { #Null };
         case (?t) { encodeJson(t) };
       }
     };
 
-    public func decodeJson<T>(json : Text, decodeJson : (implicit : Text -> ?T)) : ??T = do? {
-      if (json == "null") return ?null;
+    public func decodeJson<T>(json : Json, decodeJson : (implicit : Json -> ?T)) : ??T = do? {
+      if (json == #Null) return ?null;
       ?(decodeJson(json)!)
     };
   };
 
   public module Array {
-    public func decodeJson<T>(json : Text, decodeJson : (implicit : Text -> ?T)) : ?[T] = do? {
-      let inner : Text = json
-        .stripStart(#char('['))!
-        .stripEnd(#char(']'))!;
+    public func decodeJson<T>(json : Json, decodeJson : (implicit : Json -> ?T)) : ?[T] = do? {
+      let #Array(elements) = json else return null;
       let res = List.empty<T>();
-      for (val in inner.split(#char(','))) {
-        res.add(decodeJson(val)!);
+      for (element in elements.values()) {
+        res.add(decodeJson(element)!);
       };
       res.toArray()
     };
 
-    public func encodeJson<T>(self : [T], encodeJson : (implicit : T -> Text)) : Text {
-      if (self.size() == 0) {
-        return "[]"
-      };
-      var result = "[";
-      result #= encodeJson(self[0]);
-      for (elem in self.values().drop(1)) {
-        result #= ",";
-        result #= encodeJson(elem);
-      };
-      result #= "]";
-      result
+    public func encodeJson<T>(self : [T], encodeJson : (implicit : T -> Json)) : Json {
+      #Array(self.map<T, Json>(encodeJson))
     };
   };
 

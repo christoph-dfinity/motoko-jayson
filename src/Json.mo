@@ -11,8 +11,6 @@ import { type Iter } "mo:core/Types";
 /// JSON values, and conversions to and from their textual form.
 module Json {
 
-  public type Self = Json;
-
   /// A JSON value, as defined by RFC 8259.
   ///
   /// Numbers keep the Int/Float distinction of the source document: a lexeme
@@ -327,6 +325,22 @@ module Json {
 
   func digitValue(char : Char) : Nat {
     Nat32.toNat(char.toNat32() - 0x30)
+  };
+
+  /// The double nearest to `self`, correctly rounded.
+  ///
+  /// A `#Int` goes through the same exact arithmetic a `#Float` lexeme does, so
+  /// `1` and `1.0` convert alike. Neither `Float.fromInt` (deprecated) nor a hop
+  /// through `Int64` would do: `Int` here is arbitrary precision, so the latter
+  /// traps on the very integers this parser keeps intact. Out of range gives
+  /// infinity, as an overflowing lexeme does in `parse`.
+  public func toFloat(self : Number) : Float {
+    switch self {
+      case (#Float(float)) float;
+      case (#Int(int)) {
+        if (int < 0) -decimalToFloat(Int.abs(int), 0) else decimalToFloat(int, 0)
+      };
+    }
   };
 
   /// The number of significant bits in a double, and the binary exponent of the
