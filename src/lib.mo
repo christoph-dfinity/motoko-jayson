@@ -1,10 +1,21 @@
-import CoreArray "mo:core/Array";
-import CoreInt "mo:core/Int";
+// `Array` is what makes the contextual-dot calls `fields.sort(…)` and
+// `self.binarySearch(…)` below resolve, so it is used despite never being
+// mentioned by name.
+import Array "mo:core/Array";
 import List "mo:core/List";
-import CoreText "mo:core/Text";
+import Text "mo:core/Text";
 import Json "Json";
 import { type List; type Order } "mo:core/Types";
 
+/// The generic half of the library: the entry points that take an implicit
+/// encoder or decoder, and the record builder they are usually driven from.
+///
+/// The instances themselves live one per file — `TextJson`, `BoolJson`,
+/// `NatJson`, `IntJson`, `FloatJson`, `OptionJson`, `ArrayJson` — because
+/// implicit resolution only sees the direct fields of a module in scope, so an
+/// instance nested inside this module would never be found. Import the ones you
+/// use; there is no aggregator, as a module can hold only one field named
+/// `encodeJson`.
 module {
 
   public type Json = Json.Json;
@@ -42,7 +53,7 @@ module {
   public type Fields = [(Text, Json)];
 
   func compareField(f1 : (Text, Json), f2 : (Text, Json)) : Order {
-    CoreText.compare(f1.0, f2.0)
+    Text.compare(f1.0, f2.0)
   };
 
   public func decodeRecord(json : Json) : ?Fields {
@@ -67,91 +78,6 @@ module {
 
   public func fromJson<T>(json : Text, decodeJson : (implicit : Json -> ?T)) : ?T = do? {
     decodeJson(Json.parse(json)!)!
-  };
-
-  public module Text {
-    public func encodeJson(self : Text) : Json {
-      #String(self)
-    };
-
-    public func decodeJson(json : Json) : ?Text {
-      let #String(text) = json else return null;
-      ?text
-    };
-  };
-
-  public module Bool {
-    public func encodeJson(self : Bool) : Json {
-      #Bool(self)
-    };
-
-    public func decodeJson(json : Json) : ?Bool {
-      let #Bool(bool) = json else return null;
-      ?bool
-    };
-  };
-
-  public module Nat {
-    public func decodeJson(json : Json) : ?Nat {
-      let #Number(#Int(int)) = json else return null;
-      if (int < 0) return null;
-      ?CoreInt.abs(int)
-    };
-  };
-
-  public module Int {
-    public func encodeJson(self : Int) : Json {
-      #Number(#Int(self))
-    };
-
-    public func decodeJson(json : Json) : ?Int {
-      let #Number(#Int(int)) = json else return null;
-      ?int
-    };
-  };
-
-  public module Float {
-    /// A non-finite float has no JSON representation, and `toJson` renders it as
-    /// `inf`, `-inf` or `NaN`, none of which parse back — see `Json.stringify`.
-    public func encodeJson(self : Float) : Json {
-      #Number(#Float(self))
-    };
-
-    /// An integer lexeme decodes too: `1` and `1.0` denote the same JSON number,
-    /// and only the parsed form keeps them apart.
-    public func decodeJson(json : Json) : ?Float {
-      let #Number(number) = json else return null;
-      ?number.toFloat()
-    };
-  };
-
-  public module Option {
-    public func encodeJson<T>(self : ?T, encodeJson : (implicit : T -> Json)) : Json {
-      switch self {
-        case null { #Null };
-        case (?t) { encodeJson(t) };
-      }
-    };
-
-    public func decodeJson<T>(json : Json, decodeJson : (implicit : Json -> ?T)) : ??T = do? {
-      if (json == #Null) return ?null;
-      ?(decodeJson(json)!)
-    };
-  };
-
-  public module Array {
-    public func decodeJson<T>(json : Json, decodeJson : (implicit : Json -> ?T)) : ?[T] = do? {
-      let #Array(elements) = json else return null;
-      let res = List.empty<T>();
-      for (element in elements.values()) {
-        res.add(decodeJson(element)!);
-      };
-      res.toArray()
-    };
-
-    public func encodeJson<T>(self : [T], encodeJson : (implicit : T -> Json)) : Json {
-      #Array(self.map<T, Json>(encodeJson))
-    };
   };
 
 };

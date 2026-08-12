@@ -24,3 +24,13 @@ jobs:
 
       - name: run tests
         run: mops test
+
+      # `mops test` passes --hide-warnings, so an unused import or an ambiguous
+      # implicit would pass unnoticed. Type-check each file on its own to see them.
+      - name: check for warnings
+        run: |
+          moc="$(mops toolchain bin moc)"
+          for f in src/*.mo test/*.mo bench/*.mo; do
+            out="$("$moc" --check $(mops sources) "$f" 2>&1)"
+            if [ -n "$out" ]; then echo "$out"; exit 1; fi
+          done

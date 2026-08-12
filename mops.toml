@@ -6,8 +6,11 @@ repository = ""
 keywords = [ ]
 license = "MIT"
 
+[requirements]
+moc = "1.14.0"
+
 [toolchain]
-moc = "../motoko/result/bin/moc"
+moc = "1.14.0"
 wasmtime = "47.0.0"
 
 [dependencies]

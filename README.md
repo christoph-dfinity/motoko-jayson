@@ -1,13 +1,70 @@
 # motoko-jayson
 
+JSON for Motoko, with the codecs passed as implicit arguments: `value.toJson()`
+encodes anything for which an encoder is in scope, `Jayson.fromJson<T>(text)`
+decodes anything for which a decoder is.
+
+Requires moc 1.14.0 or newer.
+
 ## Install
+
 ```
 mops add motoko-jayson
 ```
 
 ## Usage
-```motoko
-import MotokoJayson "mo:motoko-jayson";
 
-// example...
+Each type's codec lives in its own file — `TextJson`, `BoolJson`, `NatJson`,
+`IntJson`, `FloatJson`, `OptionJson`, `ArrayJson` — and you import the ones you
+use. `OptionJson` and `ArrayJson` take the element codec as an implicit argument
+of their own, so they compose to any depth.
+
+```motoko
+import Jayson "mo:motoko-jayson";
+import TextJson "mo:motoko-jayson/TextJson";
+import NatJson "mo:motoko-jayson/NatJson";
+import ArrayJson "mo:motoko-jayson/ArrayJson";
+
+assert 2.toJson() == "2";
+assert ["a", "b"].toJson() == "[\"a\",\"b\"]";
+assert Jayson.fromJson<[Nat]>("[1, 2, 3]") == ?[1, 2, 3];
 ```
+
+For your own types, declare `encodeJson`/`decodeJson` in a module named after
+the type — no extra file needed, and containers of it then work by derivation:
+
+```motoko
+type User = { name : Text; nick : ?Text };
+
+module User {
+  public func encodeJson(self : User) : Jayson.Json {
+    Jayson.encodeRecord()
+      .field("name", self.name)
+      .optField("nick", self.nick)   // omits the field entirely when null
+      .build()
+  };
+
+  public func decodeJson(json : Jayson.Json) : ?User = do? {
+    let fields = Jayson.decodeRecord(json)!;
+    let name = fields.decodeField<Text>("name")!;
+    let nick = fields.decodeOptField<Text>("nick")!;   // missing or null -> null
+    { name; nick }
+  };
+};
+```
+
+`mo:motoko-jayson/Json` is the value type on its own, with no implicits
+involved: `parse`, `stringify`, `quote`, and a `#Int`/`#Float` number split that
+keeps whatever distinction the document made. Floats render in their shortest
+round-tripping form, so `1e-78` survives a round trip.
+
+## Development
+
+```
+mops test
+mops bench
+```
+
+`test/Conformance.test.mo` runs the [JSONTestSuite](https://github.com/nst/JSONTestSuite)
+corpus vendored into `test/JsonTestSuite.mo`; regenerate it with
+`scripts/gen-conformance.py`.

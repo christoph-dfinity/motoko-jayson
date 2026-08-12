@@ -1,6 +1,17 @@
 // @testmode wasi
-// Nested implicit search means this is a single import
+// Implicit resolution only looks at the direct fields of the modules in scope —
+// one hop, no recursion into nested modules. So every instance lives in its own
+// file and a program imports the ones it uses. Nothing can stand in for these
+// imports: a module holds at most one field named `encodeJson`, so `../src`
+// cannot re-export more than one instance.
 import Jayson "../src";
+import TextJson "../src/TextJson";
+import BoolJson "../src/BoolJson";
+import NatJson "../src/NatJson";
+import IntJson "../src/IntJson";
+import FloatJson "../src/FloatJson";
+import OptionJson "../src/OptionJson";
+import ArrayJson "../src/ArrayJson";
 
 // Primitives just work
 assert 2.toJson() == "2";
@@ -20,7 +31,9 @@ assert (1e-78).toJson() == "1e-78";
 assert (1e21).toJson() == "1e+21";
 assert Jayson.fromJson<Float>((1e-78).toJson()) == ?1e-78;
 
-// Derivation for array, opt (easy to extend to core data types (List/Map etc))
+// Derivation for array, opt. Extending this to the core data types is one more
+// file each, in the same shape as `ArrayJson`: a `List`/`Map` instance whose own
+// element codec is implicit.
 assert (null : ?Nat).toJson() == "null";
 assert (?10).toJson() == "10";
 assert [-1, 2, 3].toJson() == "[-1,2,3]";
