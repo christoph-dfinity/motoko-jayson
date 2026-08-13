@@ -39,6 +39,27 @@ assert Json.stringify(#Number(#Float(1e-78))) == "1e-78";
 assert Json.stringify(#Number(#Float(5e-324))) == "5e-324";
 assert Json.stringify(#Number(#Float(2.2250738585072014e-308))) == "2.2250738585072014e-308";
 
+// Shortest means shortest, including where finding it takes more than rounding
+// the digits to each length in turn and asking whether that reads back.
+//
+// At a power of two the decimals that read back are spread unevenly around the
+// value -- the gap below is half the gap above -- so the candidate that reads
+// back can be the one *further* from it. `2 ** -24` is exactly
+// `5.9604644775390625e-8`, midway between `...062` and `...063` at sixteen
+// digits, and only `...063` reads back. Trying only the nearer one prints all
+// seventeen. `test/FloatConformance.test.mo` has 16k more of these.
+assert Json.stringify(#Number(#Float(5.960464477539063e-8))) == "5.960464477539063e-8";
+
+// Where both candidates read back, it is the nearer one, and an exact tie goes to
+// the even digit rather than to the larger candidate -- the rule ECMA-262
+// recommends, so that this agrees digit for digit with what JavaScript prints.
+// `1370.92657470703125` is exactly midway between the two, and both read back.
+assert Json.stringify(#Number(#Float(1370.9265747070312))) == "1370.9265747070312";
+// `0.217910610139369964599609375` is not a tie: its eighteenth digit is a 4, so
+// it rounds down -- but seventeen digits of it end in `...965`, which would round
+// up. The digits the decision is made on have to be the exact ones.
+assert Json.stringify(#Number(#Float(0.21791061013936996))) == "0.21791061013936996";
+
 // Strings: only `"`, `\` and the C0 controls are escaped
 assert Json.stringify(#String("")) == "\"\"";
 assert Json.stringify(#String("hello")) == "\"hello\"";

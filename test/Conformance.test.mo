@@ -98,6 +98,60 @@ checkRejected("n_structure_open_array_object", repeat("[{\"\":", 50000));
 
 let rejectTotal = Suite.reject.size() + 2;
 Debug.print("rejection: " # rejected.toText() # "/" # rejectTotal.toText() # " invalid documents");
+
+// Numbers past what a parser is required to handle. RFC 8259 sets no bound on an
+// exponent or on the digits of an integer, and says an implementation may set
+// its own — so the `i_number_*` corpus is where implementations are expected to
+// differ, and where this one's answers are worth writing down rather than
+// leaving to whatever falls out. All of them are accepted: integers keep every
+// digit, because they decode to a bignum `Int` rather than to a double, and an
+// exponent that leaves the range of a double reaches an infinity rather than
+// wrapping or clamping to a finite value.
+
+let infinity = 1.0 / 0.0;
+var pinned = 0;
+
+func expectNumber(name : Text, expected : Json.Number) {
+  var document : ?Text = null;
+  for ((candidate, text) in Suite.implementationDefinedNumbers.values()) {
+    if (candidate == name) document := ?text;
+  };
+  // A rename or a removal upstream has to be noticed rather than pass silently.
+  let ?input = document else return failures.add(name # ": not in the corpus");
+
+  // Every one of these documents is a single number in an array.
+  switch (Json.parse(input)) {
+    case (?value) {
+      if (value == #Array([#Number(expected)])) {
+        pinned += 1
+      } else {
+        failures.add(name # ": decoded as " # Json.stringify(value))
+      };
+    };
+    case null failures.add(name # ": rejected");
+  };
+};
+
+// An exponent below what a double can hold underflows to zero, and one above it
+// overflows to an infinity. Neither is an error: both are what IEEE 754 rounding
+// does with a value outside the range, and the alternative -- rejecting the
+// document -- would make a valid JSON number unreadable.
+expectNumber("i_number_double_huge_neg_exp", #Float(0.0));
+expectNumber("i_number_real_underflow", #Float(0.0));
+expectNumber("i_number_huge_exp", #Float(infinity));
+expectNumber("i_number_pos_double_huge_exp", #Float(infinity));
+expectNumber("i_number_real_pos_overflow", #Float(infinity));
+expectNumber("i_number_neg_int_huge_exp", #Float(-infinity));
+expectNumber("i_number_real_neg_overflow", #Float(-infinity));
+
+// An integer lexeme decodes to `Int`, which is a bignum, so "too big" only ever
+// means too big for a double -- and these are not that. They arrive exact, and a
+// consumer that asks for a `Float` is the one that loses digits.
+expectNumber("i_number_too_big_pos_int", #Int(100000000000000000000));
+expectNumber("i_number_too_big_neg_int", #Int(-123123123123123123123123123123));
+expectNumber("i_number_very_big_negative_int", #Int(-237462374673276894279832749832423479823246327846));
+
+Debug.print("implementation-defined numbers: " # pinned.toText() # "/" # Suite.implementationDefinedNumbers.size().toText() # " decoded as expected");
 for (failure in failures.values()) {
   Debug.print("  FAIL " # failure);
 };

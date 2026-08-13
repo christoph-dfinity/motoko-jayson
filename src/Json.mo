@@ -564,14 +564,34 @@ module Json {
     result # "\""
   };
 
+  /// Seventeen significant digits always read back as the double they came from,
+  /// so no rendering needs more and the shortest search never looks past it.
+  let roundTripDigits = 17;
+
+  /// `#exp` is asked for more digits than a rendering can ever need because the
+  /// decision of which way to round at a given length is made on the digits that
+  /// fall off the end, and those have to be the true ones. Both backends give the
+  /// exact expansion of the double here, where at seventeen digits they would
+  /// already have rounded it: `0.21791061013936996` is exactly `...9645996...`,
+  /// whose eighteenth digit is a 4, but `#exp 17` renders it `...965`, which
+  /// would round the seventeen-digit rendering the wrong way.
+  ///
+  /// A double's exact expansion can run to hundreds of digits, so this is not
+  /// always all of them, and past here `#exp` rounds like anything else. That
+  /// costs nothing that can be observed: for the rounding to mislead, the
+  /// expansion would have to carry on past the thirtieth digit after a `5` and a
+  /// run of zeros, and the two renderings it would then be choosing between are
+  /// both shortest and both read back as the same double.
+  let exactPrecision : Nat8 = 30;
+
   /// Render a float as the shortest JSON number that parses back to exactly it.
   ///
   /// `Float.format` cannot be used directly for this. Its `#exact` and `#gen`
   /// modes disagree between backends: the interpreter renders them like `%g`,
   /// but in compiled wasm they are fixed-point, so `1e-78` comes out as
   /// `0.00000000000000000` and the value is gone. `#exp` is the one mode that
-  /// agrees and never loses anything, but it always prints the full 17 digits
-  /// (`0.5` as `5.00000000000000000e-1`).
+  /// agrees and never loses anything, but it prints every digit it is asked for
+  /// and no fewer (`0.5` as `5.000...0e-1`).
   ///
   /// So `#exp` supplies the digits, `parse` decides how few of them are enough,
   /// and the layout happens here — positional for ordinary magnitudes and
@@ -581,21 +601,8 @@ module Json {
   func floatToText(float : Float) : Text {
     // Non-finite floats have no JSON representation at all, so pass them through
     // rather than inventing one. Only these lack an exponent. See `stringify`.
-    let full = float.format(#exp 17);
+    let full = float.format(#exp exactPrecision);
     if (not full.contains(#char 'e')) return full;
-
-    // Shortest wins: `#exp 0` first, widening only as far as needed to get the
-    // same double back.
-    var shortest = full;
-    var precision : Nat8 = 0;
-    while (precision < 17) {
-      let candidate = float.format(#exp precision);
-      if (parse(candidate) == ?#Number(#Float(float))) {
-        shortest := candidate;
-        break;
-      };
-      precision += 1;
-    };
 
     // Split `[-]D[.DDD]e[±]X` into its digits and the decimal exponent of the
     // first one. Backends differ here too — `e+02` versus `e2` — so both the
@@ -604,7 +611,7 @@ module Json {
     var digits = "";
     var exponentText = "";
     var inExponent = false;
-    for (char in shortest.chars()) {
+    for (char in full.chars()) {
       if (char == 'e') {
         inExponent := true;
       } else if (inExponent) {
@@ -615,32 +622,150 @@ module Json {
         digits #= char.toText();
       };
     };
-    let ?exponent = Int.fromText(exponentText) else return shortest;
+    let ?exponent = Int.fromText(exponentText) else return full;
+
+    // Cutting the digits to some length leaves two candidates for a rendering of
+    // that length: the digits as cut, and that plus one in the last place. Which
+    // of the two is nearer the value is decided by the digits that fall off the
+    // end.
+    func nearest(length : Nat) : (Text, Int) {
+      roundDigits(digits, length, roundsUp(digits, length))
+    };
+
+    // Shortest wins, and it is never longer than this. Seventeen digits always
+    // read back; so does the expansion once it has run out of significant digits,
+    // which is the common case — a document tends to have been written by hand or
+    // by another serializer, and `1.4` is two digits rather than seventeen.
+    //
+    // That shorter bound is safe because two distinct doubles differ somewhere in
+    // their first seventeen digits: an expansion that is zeros from the
+    // eighteenth on is nearer to the value it was cut from than to any other
+    // double, so it reads back.
+    let significantDigits = stripTrailingZeros(digits).size();
+    let longest = if (significantDigits < roundTripDigits) significantDigits else roundTripDigits;
+
+    let fallback = nearest(longest);
+    var shortestDigits = fallback.0;
+    var shortestExponent = exponent + fallback.1;
+
+    // Sets the result and returns whether that rendering reads back exactly.
+    func accept(length : Nat, roundUp : Bool) : Bool {
+      let (candidate, carried) = roundDigits(digits, length, roundUp);
+      let candidateExponent = exponent + carried;
+      if (parse(exponential(negative, candidate, candidateExponent)) != ?#Number(#Float(float))) {
+        return false
+      };
+      shortestDigits := candidate;
+      shortestExponent := candidateExponent;
+      true
+    };
+
+    // Both candidates have to be tried, not just the nearer one: the decimals
+    // that read back as a given double are not spread evenly around it. At a
+    // power of two the gap below is half the gap above, so the farther candidate
+    // can be the one that reads back while the nearer one does not. `2 ** -24` is
+    // the smallest case — exactly `5.9604644775390625e-8`, which at sixteen
+    // digits sits midway between `...062` and `...063`, and only `...063` reads
+    // back. Stopping at the nearer candidate would take that as proof that
+    // sixteen digits are not enough and print seventeen.
+    func readsBack(length : Nat) : Bool {
+      let roundUp = roundsUp(digits, length);
+      accept(length, roundUp) or accept(length, not roundUp)
+    };
+
+    // Digits are never worse for being more numerous: cutting to one more digit
+    // lands at least as close to the value as cutting to one fewer, so a length
+    // that reads back stays reading back as it widens. That makes the shortest
+    // one a boundary to halve in on rather than a run to walk, and every length
+    // not tried is a `parse` not run. `high` is only ever moved onto a length
+    // that reads back, so the last rendering `accept` kept is the one it settles
+    // on.
+    var low = 1;
+    var high = longest;
+    while (low < high) {
+      let middle = (low + high) / 2;
+      if (readsBack(middle)) high := middle else low := middle + 1;
+    };
 
     // Trailing zeros carry no information once the exponent is explicit.
-    digits := stripTrailingZeros(digits);
+    let significant = stripTrailingZeros(shortestDigits);
 
     let sign = if (negative) "-" else "";
     // Digits that belong before the decimal point.
-    let pointPosition = exponent + 1;
+    let pointPosition = shortestExponent + 1;
 
     if (pointPosition > 21 or pointPosition < -5) {
-      let rest = Text.fromIter(digits.chars().drop(1));
-      let mantissa = Text.fromIter(digits.chars().take(1)) # (if (rest == "") "" else "." # rest);
-      let exponentSign = if (exponent < 0) "-" else "+";
-      return sign # mantissa # "e" # exponentSign # Int.abs(exponent).toText();
+      return exponential(negative, significant, shortestExponent);
     };
 
     if (pointPosition <= 0) {
-      return sign # "0." # repeatZeros(Int.abs(pointPosition)) # digits;
+      return sign # "0." # repeatZeros(Int.abs(pointPosition)) # significant;
     };
-    let width = digits.size();
+    let width = significant.size();
     if (pointPosition >= width) {
-      return sign # digits # repeatZeros(Int.abs(pointPosition) - width) # ".0";
+      return sign # significant # repeatZeros(Int.abs(pointPosition) - width) # ".0";
     };
-    let whole = Text.fromIter(digits.chars().take(Int.abs(pointPosition)));
-    let fraction = Text.fromIter(digits.chars().drop(Int.abs(pointPosition)));
+    let whole = Text.fromIter(significant.chars().take(Int.abs(pointPosition)));
+    let fraction = Text.fromIter(significant.chars().drop(Int.abs(pointPosition)));
     sign # whole # "." # fraction
+  };
+
+  /// `[-]D[.DDD]e[±]X`: the form the shortest search asks `parse` about, and the
+  /// one `stringify` emits outside the positional range.
+  func exponential(negative : Bool, digits : Text, exponent : Int) : Text {
+    let rest = Text.fromIter(digits.chars().drop(1));
+    let mantissa = Text.fromIter(digits.chars().take(1)) # (if (rest == "") "" else "." # rest);
+    let sign = if (negative) "-" else "";
+    let exponentSign = if (exponent < 0) "-" else "+";
+    sign # mantissa # "e" # exponentSign # Int.abs(exponent).toText()
+  };
+
+  /// The first `length` digits of `digits`, either cut there or rounded up in the
+  /// last place. Rounding up can carry out of the leading digit — `999` becomes
+  /// `100` — and the second component is the 1 the exponent gains when it does.
+  ///
+  /// `#exp` leaves exactly one nonzero digit before the point, so the digits kept
+  /// are as many as asked for. The single exception is zero itself, whose digits
+  /// are all zeros; one of them is enough for it and the search stops there.
+  func roundDigits(digits : Text, length : Nat, up : Bool) : (Text, Int) {
+    var value : Nat = 0;
+    for (char in digits.chars().take(length)) {
+      value := value * 10 + digitValue(char);
+    };
+    if (up) value += 1;
+    let text = value.toText();
+    if (text.size() > length) {
+      (Text.fromIter(text.chars().take(length)), 1)
+    } else {
+      (text, 0)
+    }
+  };
+
+  /// Whether cutting `digits` to `length` — at least one of them — should round
+  /// the last kept digit up: what is dropped is past halfway, or exactly halfway
+  /// with an odd digit left behind.
+  ///
+  /// The tie going to the even digit rather than to the larger candidate is the
+  /// rule ECMA-262 recommends for the shortest form, so `1370.92657470703125`,
+  /// which sits exactly between `1370.9265747070312` and `1370.9265747070313`
+  /// with both reading back, renders as the former in JavaScript and here alike.
+  func roundsUp(digits : Text, length : Nat) : Bool {
+    let rest = digits.chars().drop(length);
+    let ?dropped = rest.next() else return false;
+    if (dropped != '5') return dropped > '5';
+    for (char in rest) {
+      if (char != '0') return true;
+    };
+    digitValue(digitAt(digits, length - 1)) % 2 == 1
+  };
+
+  /// The digit at `index`, or `'0'` where there is none — which the lengths the
+  /// search works with never ask for.
+  func digitAt(digits : Text, index : Nat) : Char {
+    switch (digits.chars().drop(index).next()) {
+      case (?char) char;
+      case null '0';
+    }
   };
 
   func stripTrailingZeros(digits : Text) : Text {

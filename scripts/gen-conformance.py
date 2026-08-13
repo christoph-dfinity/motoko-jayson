@@ -102,21 +102,26 @@ def main() -> int:
 
     accept, accept_skipped = collect(parsing_dir, "y_")
     reject, reject_skipped = collect(parsing_dir, "n_")
-    if not accept or not reject:
-        print("error: no y_*/n_* cases found in %s" % parsing_dir, file=sys.stderr)
+    numbers, number_skipped = collect(parsing_dir, "i_number_")
+    if not accept or not reject or not numbers:
+        print("error: no y_*/n_*/i_number_* cases found in %s" % parsing_dir, file=sys.stderr)
         return 1
 
-    skipped = accept_skipped + reject_skipped
+    skipped = accept_skipped + reject_skipped + number_skipped
 
     lines = [
         "// GENERATED FILE - do not edit by hand.",
         "//",
         "// Source: %s" % REPO,
-        "//         test_parsing/{y,n}_*.json @ %s" % REV,
+        "//         test_parsing/{y,n,i_number}_*.json @ %s" % REV,
         "// Regenerate with: scripts/gen-conformance.py",
         "//",
-        "// The i_* cases are left out: they are the ones RFC 8259 leaves to the",
-        "// implementation, so they are not pass/fail.",
+        "// The i_* cases are the ones RFC 8259 leaves to the implementation, so they",
+        "// are not pass/fail and are not part of the accept/reject corpora. The",
+        "// i_number_* ones are carried anyway: what a parser does with an exponent or",
+        "// an integer too large for it is a decision rather than a free choice, and",
+        "// test/Conformance.test.mo pins the decision this library made. The rest of",
+        "// the i_* cases, which are about lone surrogates and encoding, are left out.",
     ]
     if skipped:
         lines += [
@@ -147,6 +152,16 @@ def main() -> int:
     lines += [
         "  ];",
         "",
+        "  /// Documents whose numbers are outside what RFC 8259 requires a parser to",
+        "  /// handle: exponents and integers with no bound on their size. Accepting",
+        "  /// them is a choice, and so is what they decode to.",
+        "  public let implementationDefinedNumbers : [(Text, Text)] = [",
+    ]
+    for name, text in numbers:
+        lines.append("    (%s, %s)," % (motoko_literal(name), motoko_literal(text)))
+    lines += [
+        "  ];",
+        "",
         "};",
         "",
     ]
@@ -155,8 +170,8 @@ def main() -> int:
         f.write("\n".join(lines))
 
     print(
-        "wrote %s (%d accept, %d reject, %d omitted)"
-        % (OUT, len(accept), len(reject), len(skipped)),
+        "wrote %s (%d accept, %d reject, %d implementation-defined numbers, %d omitted)"
+        % (OUT, len(accept), len(reject), len(numbers), len(skipped)),
         file=sys.stderr,
     )
     for name, why in skipped:

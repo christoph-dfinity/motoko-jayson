@@ -1,11 +1,15 @@
 // GENERATED FILE - do not edit by hand.
 //
 // Source: https://github.com/nst/JSONTestSuite.git
-//         test_parsing/{y,n}_*.json @ 1ef36fa01286573e846ac449e8683f8833c5b26a
+//         test_parsing/{y,n,i_number}_*.json @ 1ef36fa01286573e846ac449e8683f8833c5b26a
 // Regenerate with: scripts/gen-conformance.py
 //
-// The i_* cases are left out: they are the ones RFC 8259 leaves to the
-// implementation, so they are not pass/fail.
+// The i_* cases are the ones RFC 8259 leaves to the implementation, so they
+// are not pass/fail and are not part of the accept/reject corpora. The
+// i_number_* ones are carried anyway: what a parser does with an exponent or
+// an integer too large for it is a decision rather than a free choice, and
+// test/Conformance.test.mo pins the decision this library made. The rest of
+// the i_* cases, which are about lone surrogates and encoding, are left out.
 //
 // 14 case(s) omitted:
 //   n_array_a_invalid_utf8.json (not UTF-8)
@@ -302,6 +306,22 @@ module {
     ("n_structure_unicode-identifier", "\u{E5}"),
     ("n_structure_whitespace_U+2060_word_joiner", "[\u{2060}]"),
     ("n_structure_whitespace_formfeed", "[\u{C}]"),
+  ];
+
+  /// Documents whose numbers are outside what RFC 8259 requires a parser to
+  /// handle: exponents and integers with no bound on their size. Accepting
+  /// them is a choice, and so is what they decode to.
+  public let implementationDefinedNumbers : [(Text, Text)] = [
+    ("i_number_double_huge_neg_exp", "[123.456e-789]"),
+    ("i_number_huge_exp", "[0.4e00669999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999969999999006]"),
+    ("i_number_neg_int_huge_exp", "[-1e+9999]"),
+    ("i_number_pos_double_huge_exp", "[1.5e+9999]"),
+    ("i_number_real_neg_overflow", "[-123123e100000]"),
+    ("i_number_real_pos_overflow", "[123123e100000]"),
+    ("i_number_real_underflow", "[123e-10000000]"),
+    ("i_number_too_big_neg_int", "[-123123123123123123123123123123]"),
+    ("i_number_too_big_pos_int", "[100000000000000000000]"),
+    ("i_number_very_big_negative_int", "[-237462374673276894279832749832423479823246327846]"),
   ];
 
 };

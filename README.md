@@ -65,6 +65,18 @@ mops test
 mops bench
 ```
 
+Two corpora are vendored into the test directory, since Motoko tests cannot read
+files at runtime. Both generators take a path to an existing checkout, and
+download the pinned revision themselves when given none.
+
 `test/Conformance.test.mo` runs the [JSONTestSuite](https://github.com/nst/JSONTestSuite)
 corpus vendored into `test/JsonTestSuite.mo`; regenerate it with
-`scripts/gen-conformance.py`.
+`scripts/gen-conformance.py`. It covers which documents are accepted and
+rejected, and that parsing and rendering agree with each other.
+
+`test/FloatConformance.test.mo` runs the
+[parse_number_fxx](https://github.com/nigeltao/parse-number-fxx-test-data)
+corpus vendored into `test/FloatTestSuite.mo`; regenerate it with
+`scripts/gen-float-tests.py`. Its 16.5k number lexemes come with the double each
+one denotes, so it covers what a document's numbers mean rather than only that
+they survive — which agreement between parser and serializer cannot show.
