@@ -14,8 +14,10 @@ import OptionJson "../src/OptionJson";
 import ArrayJson "../src/ArrayJson";
 import RecordJson "../src/RecordJson";
 import VariantJson "../src/VariantJson";
-import TupleJson "../src/TupleJson";
 import UnitJson "../src/UnitJson";
+import Tuple2Json "../src/Tuple2Json";
+import Tuple3Json "../src/Tuple3Json";
+import Tuple10Json "../src/Tuple10Json";
 
 // Primitives just work
 assert 2.toJson() == "2";
@@ -43,12 +45,30 @@ assert (?10).toJson() == "10";
 assert [-1, 2, 3].toJson() == "[-1,2,3]";
 assert [true, false].toJson() == "[true,false]";
 
-// Records, variants and tuples encode without an instance of their own: the
-// compiler takes them apart and the instances above encode the parts. Fields
-// come out lexicographically, whatever order the type declares them in.
+// Records and variants encode without an instance of their own: the compiler
+// takes them apart and the instances above encode the parts. Fields come out
+// lexicographically, whatever order the type declares them in.
 type Pet = { name : Text; age : Nat };
 assert ({ name = "Rex"; age = 3 } : Pet).toJson() == "{\"age\":3,\"name\":\"Rex\"}";
 assert ({ at = ((1, 2) : (Nat, Nat)); tags = ["a"] }).toJson() == "{\"at\":[1,2],\"tags\":[\"a\"]}";
+
+// Tuples are an instance per arity rather than a derivation, so unlike records
+// they decode as well as encode. An array of the wrong length is not a tuple.
+assert ((1, "a") : (Nat, Text)).toJson() == "[1,\"a\"]";
+assert ((1, 2.5, true) : (Nat, Float, Bool)).toJson() == "[1,2.5,true]";
+assert Jayson.fromJson<(Nat, Text)>("[1,\"a\"]") == ?(1, "a");
+assert Jayson.fromJson<(Nat, Text, Bool)>("[1,\"a\",true]") == ?(1, "a", true);
+assert Jayson.fromJson<(Nat, Text)>("[1]") == null;
+assert Jayson.fromJson<(Nat, Text)>("[1,\"a\",2]") == null;
+assert Jayson.fromJson<(Nat, Text)>("[1,2]") == null;
+assert Jayson.fromJson<(Nat, Text)>("{}") == null;
+// And they nest in both directions, like any other codec
+assert Jayson.fromJson<[(Nat, ?Text)]>("[[1,\"a\"],[2,null]]") == ?[(1, ?"a"), (2, null)];
+// Ten elements is as far as the instances go
+type Ten = (Nat, Nat, Nat, Nat, Nat, Nat, Nat, Nat, Nat, Nat);
+let ten : Ten = (1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+assert ten.toJson() == "[1,2,3,4,5,6,7,8,9,10]";
+assert Jayson.fromJson<Ten>("[1,2,3,4,5,6,7,8,9,10]") == ?ten;
 
 // Variants are externally tagged, and a case with no payload needs `UnitJson`
 type Shape = { #circle : Float; #rect : (Float, Float) };

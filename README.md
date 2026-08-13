@@ -30,10 +30,13 @@ assert ["a", "b"].toJson() == "[\"a\",\"b\"]";
 assert Jayson.fromJson<[Nat]>("[1, 2, 3]") == ?[1, 2, 3];
 ```
 
-`RecordJson`, `VariantJson`, `TupleJson` and `UnitJson` encode structurally, so
-importing them gets you an encoder for any record, variant or tuple whose parts
-already have one — no declaration per type. Records come out with their fields in
-lexicographic order, variants externally tagged, tuples as arrays.
+`RecordJson`, `VariantJson` and `UnitJson` encode structurally, so importing them
+gets you an encoder for any record or variant whose parts already have one — no
+declaration per type. Records come out with their fields in lexicographic order,
+variants externally tagged.
+
+Tuples are an instance per arity instead, `Tuple2Json` through `Tuple10Json`, so
+they decode as well as encode — as an array of exactly that many elements.
 
 ```motoko
 import RecordJson "mo:motoko-jayson/RecordJson";
