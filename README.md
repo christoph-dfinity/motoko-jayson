@@ -30,8 +30,24 @@ assert ["a", "b"].toJson() == "[\"a\",\"b\"]";
 assert Jayson.fromJson<[Nat]>("[1, 2, 3]") == ?[1, 2, 3];
 ```
 
-For your own types, declare `encodeJson`/`decodeJson` in a module named after
-the type — no extra file needed, and containers of it then work by derivation:
+`RecordJson`, `VariantJson`, `TupleJson` and `UnitJson` encode structurally, so
+importing them gets you an encoder for any record, variant or tuple whose parts
+already have one — no declaration per type. Records come out with their fields in
+lexicographic order, variants externally tagged, tuples as arrays.
+
+```motoko
+import RecordJson "mo:motoko-jayson/RecordJson";
+import VariantJson "mo:motoko-jayson/VariantJson";
+
+assert ({ name = "Rex"; age = 3 }).toJson() == "{\"age\":3,\"name\":\"Rex\"}";
+assert (#circle(1.0) : { #circle : Float }).toJson() == "{\"circle\":1.0}";
+```
+
+Decoding does not derive, and neither does dropping a null field — a derived
+encoder writes `null` where `optField` would omit the field. Both are reasons to
+declare `encodeJson`/`decodeJson` in a module named after the type, which takes
+precedence over derivation. No extra file is needed, and containers of the type
+then work by derivation too:
 
 ```motoko
 type User = { name : Text; nick : ?Text };

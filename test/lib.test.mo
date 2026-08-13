@@ -12,6 +12,10 @@ import IntJson "../src/IntJson";
 import FloatJson "../src/FloatJson";
 import OptionJson "../src/OptionJson";
 import ArrayJson "../src/ArrayJson";
+import RecordJson "../src/RecordJson";
+import VariantJson "../src/VariantJson";
+import TupleJson "../src/TupleJson";
+import UnitJson "../src/UnitJson";
 
 // Primitives just work
 assert 2.toJson() == "2";
@@ -39,8 +43,27 @@ assert (?10).toJson() == "10";
 assert [-1, 2, 3].toJson() == "[-1,2,3]";
 assert [true, false].toJson() == "[true,false]";
 
-// Records via builder. Could probably derive some of this with record implicits,
-// but `optField` requires custom logic either way.
+// Records, variants and tuples encode without an instance of their own: the
+// compiler takes them apart and the instances above encode the parts. Fields
+// come out lexicographically, whatever order the type declares them in.
+type Pet = { name : Text; age : Nat };
+assert ({ name = "Rex"; age = 3 } : Pet).toJson() == "{\"age\":3,\"name\":\"Rex\"}";
+assert ({ at = ((1, 2) : (Nat, Nat)); tags = ["a"] }).toJson() == "{\"at\":[1,2],\"tags\":[\"a\"]}";
+
+// Variants are externally tagged, and a case with no payload needs `UnitJson`
+type Shape = { #circle : Float; #rect : (Float, Float) };
+assert (#circle(1.0) : Shape).toJson() == "{\"circle\":1.0}";
+assert (#rect(2.0, 3.0) : Shape).toJson() == "{\"rect\":[2.0,3.0]}";
+type Colour = { #red; #green };
+assert (#red : Colour).toJson() == "{\"red\":null}";
+
+// Derivation recurses, so a type that refers to itself through a container works
+type Tree = { #leaf : Nat; #node : [Tree] };
+assert (#node([#leaf(1), #node([])]) : Tree).toJson() == "{\"node\":[{\"leaf\":1},{\"node\":[]}]}";
+
+// A hand-written instance wins over derivation, which is what a record wanting
+// `optField` needs: a derived encoder writes `nick` out as null rather than
+// dropping it. Decoding never derives, so `decodeJson` is written out regardless.
 type User = { name : Text; age : Nat; nick : ?Text; likes: [Text] };
 module User {
   // Encoding builds a `Json` value; rendering it is `toJson`'s job, so escaping
