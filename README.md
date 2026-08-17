@@ -84,6 +84,34 @@ mops test
 mops bench
 ```
 
+`mops bench` needs `[optimize]` in `mops.toml`: it makes mops run its own pinned
+wasm-opt, which also stops it from falling back to the one bundled with dfx 0.30,
+and that one cannot read the 64-bit tables moc 1.14 emits.
+
+### Benchmarks against serde
+
+`Parse.bench.mo` and `Stringify.bench.mo` measure this library on its own.
+`CompareParse`, `CompareStringify` and `CompareTyped` put it next to
+[`serde`](https://mops.one/serde) 3.5.0, the other JSON library on mops, on the
+same documents — the first two at the generic-value level (`Json.parse` and
+`Json.stringify` against `JSON.toCandid` and `JSON.fromCandid`), the third on the
+whole way to and from a Motoko record, which is what both libraries are for.
+
+Two things had to be worked around to get a comparison at all, and both are worth
+knowing independently of the timings:
+
+- `serde` parses by recursing once per character, so it exhausts the stack on
+  documents this library handles. The comparison stops at 1000 values for that
+  reason; the 10000-value documents the solo benchmarks use trap.
+- `serde` has no support for `\uXXXX` escapes and rejects any document containing
+  one, so the `escapes` kind is left out of the comparison.
+
+Its serializer is also lossy where this one is not, which is why the floats row
+of `CompareStringify` is the only cell `serde` wins: it renders every float as
+`Float.format(#fix(2))`, so `0.001` and `1e-78` both come out `0.00`, and it does
+not escape strings on the way out. Read that row as a different operation rather
+than a faster one.
+
 Two corpora are vendored into the test directory, since Motoko tests cannot read
 files at runtime. Both generators take a path to an existing checkout, and
 download the pinned revision themselves when given none.

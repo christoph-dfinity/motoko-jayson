@@ -3,7 +3,7 @@ name = "motoko-jayson"
 version = "1.0.0"
 description = ""
 repository = ""
-keywords = [ ]
+keywords = []
 license = "MIT"
 
 [requirements]
@@ -12,9 +12,17 @@ moc = "1.14.0"
 [toolchain]
 moc = "1.14.0"
 wasmtime = "47.0.0"
+wasm-opt = "132"
+
+# Runs mops' own pinned wasm-opt over the benchmark canisters, which also stops
+# `mops bench` from falling back to the wasm-opt bundled with dfx 0.30 — that one
+# cannot read the 64-bit tables moc 1.14 emits, and fails the build.
+[optimize]
+level = "O3"
 
 [dependencies]
 core = "2.5.0"
 
 [dev-dependencies]
 bench-helper = "0.0.3"
+serde = "3.5.0"

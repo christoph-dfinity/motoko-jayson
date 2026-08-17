@@ -10,7 +10,7 @@ import Text "mo:core/Text";
 /// through an exact big-integer conversion, while everything else does not.
 module Documents {
 
-  public let kinds = ["integers", "floats", "strings", "literals", "objects"];
+  public let kinds = ["integers", "floats", "strings", "escapes", "literals", "objects"];
   public let sizes = ["100", "1000", "10000"];
 
   /// One document of `kind` holding `count` values.
@@ -24,8 +24,16 @@ module Documents {
       case "integers" (i * 7919).toText();
       // A fraction on every value, so each one takes the decimal-to-double path.
       case "floats" (i.toText() # "." # (i % 997).toText());
-      // Some escapes and some non-ASCII, since both cost more than plain bytes.
+      // A two-character escape and some non-ASCII, since both cost more than
+      // plain bytes.
       case "strings" {
+        if (i % 8 == 0) "\"item \\\" café " # i.toText() # "\"" else "\"item-" # i.toText() # "\""
+      };
+      // The same non-ASCII written as a `\u` escape instead of the character
+      // itself, which has to be decoded to a code point and re-encoded as UTF-8.
+      // Split out from `strings` because it is the one thing in this corpus that
+      // `serde` rejects outright, so `Compare` leaves the kind out.
+      case "escapes" {
         if (i % 8 == 0) "\"item \\u00e9 " # i.toText() # "\"" else "\"item-" # i.toText() # "\""
       };
       case "literals" {
